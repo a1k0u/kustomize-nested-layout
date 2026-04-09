@@ -36,6 +36,23 @@ func Build(rootDir, buildDir string, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("updating kustomization files: %w", err)
 	}
 
+	memFS.Walk(".", func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+
+		fmt.Println(path)
+		if isKustomizationFileName(info.Name()) {
+			f, _ := memFS.ReadFile(path)
+			fmt.Println(string(f))
+		}
+
+		return nil
+	})
+
 	buildDir, err = filepath.Abs(buildDir)
 	if err != nil {
 		return nil, fmt.Errorf("getting absolute path for build directory: %w", err)
