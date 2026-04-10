@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,8 +20,20 @@ const baseDirName = "base"
 type Options struct {
 	GenerateResources bool
 	GeneratePatches   bool
+	Logger            *slog.Logger
 }
 
+func (o Options) logger() *slog.Logger {
+	if o.Logger != nil {
+		return o.Logger
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
+// Build loads all YAML and kustomization files under rootDir into an in-memory
+// filesystem, auto-generates missing resources/patches according to opts, and
+// runs kustomize build on the buildDir subtree. It returns the rendered YAML.
+// buildDir must be a subdirectory of rootDir.
 func Build(rootDir, buildDir string, opts Options) ([]byte, error) {
 	rootDir, err := filepath.Abs(rootDir)
 	if err != nil {
@@ -32,28 +45,9 @@ func Build(rootDir, buildDir string, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("building in-memory filesystem: %w", err)
 	}
 
-	fmt.Println(kustomizationDirPaths)
-
 	if err := updateKustomizations(memFS, kustomizationDirPaths, opts); err != nil {
 		return nil, fmt.Errorf("updating kustomization files: %w", err)
 	}
-
-	memFS.Walk(".", func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-
-		fmt.Println(path)
-		if isKustomizationFileName(info.Name()) {
-			f, _ := memFS.ReadFile(path)
-			fmt.Println(string(f))
-		}
-
-		return nil
-	})
 
 	buildDir, err = filepath.Abs(buildDir)
 	if err != nil {
@@ -68,9 +62,36 @@ func Build(rootDir, buildDir string, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("build directory %s is not a subdirectory of root directory %s", buildDir, rootDir)
 	}
 
+	log := opts.logger()
+
+	log.Debug("building kustomize", "rootDir", rootDir, "buildDir", buildDir)
+	log.Debug("kustomization dir paths", "kustomizationDirPaths", kustomizationDirPaths)
+	memFS.Walk(".", func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+
+		log.Debug("memfs file", "path", path)
+		if isKustomizationFileName(info.Name()) {
+			f, err := memFS.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("failed to read kustomization file %s: %w", path, err)
+			}
+			log.Debug("kustomization content", "path", path, "content", string(f))
+		}
+
+		return nil
+	})
+
 	return runKustomize(memFS, filepath.Join(buildPath, baseDirName))
 }
 
+// loadFS walks rootDir, copies all YAML and kustomization files into an
+// in-memory filesystem, and returns it along with the list of directory paths
+// that contain a kustomization file.
 func loadFS(rootDir string, opts Options) (filesys.FileSystem, []string, error) {
 	memFS := filesys.MakeFsInMemory()
 	kustomizationDirPaths := make([]string, 0)
@@ -156,8 +177,11 @@ func loadFS(rootDir string, opts Options) (filesys.FileSystem, []string, error) 
 	return memFS, kustomizationDirPaths, err
 }
 
+// updateKustomizations walks the in-memory filesystem and populates each
+// kustomization file with auto-generated resources and strategic-merge patches
+// based on the directory hierarchy and the provided options.
 func updateKustomizations(memFS filesys.FileSystem, kustomizationDirPaths []string, opts Options) error {
-	return memFS.Walk("/", func(path string, info os.FileInfo, err error) error {
+	return memFS.Walk(".", func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -184,8 +208,6 @@ func updateKustomizations(memFS filesys.FileSystem, kustomizationDirPaths []stri
 			if err != nil {
 				return fmt.Errorf("failed to find nearest parent path for %s in %v: %w", dirWithoutBase, kustomizationDirPaths, err)
 			}
-
-			fmt.Println(dirWithoutBase, "->", nearestParentRelPath)
 
 			if nearestParentRelPath != "" {
 				kustomization.Resources = append(kustomization.Resources, nearestParentRelPath)
@@ -297,8 +319,6 @@ func findRelPathToNearestParent(child string, parents []string) (string, error) 
 	if child == "" || len(parents) == 0 {
 		return "", fmt.Errorf("path and paths must not be empty")
 	}
-
-	fmt.Println(child, "->", parents)
 
 	nearestParentRelPath := ""
 	for _, p := range parents {
