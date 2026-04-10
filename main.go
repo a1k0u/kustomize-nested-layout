@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"log"
+	"log/slog"
 	"os"
 
 	"github.com/a1k0u/kustomize-layout/layout"
@@ -27,9 +28,13 @@ func main() {
 		log.Fatal("Error: --build flag is required")
 	}
 
+	sl := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+	}))
 	result, err := layout.Build(*flagRootDir, *flagBuildDir, layout.Options{
 		GenerateResources: *flagGenerateResources,
 		GeneratePatches:   *flagGeneratePatches,
+		Logger:            sl,
 	})
 	if err != nil {
 		log.Fatalf("Error: %v", err)

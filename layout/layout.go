@@ -166,9 +166,9 @@ func loadFS(rootDir string, opts Options) (filesys.FileSystem, []string, error) 
 
 		if hasKustomization {
 			if relDir == "." {
-				relDir = "/"
+				relDir = ""
 			}
-			kustomizationDirPaths = append(kustomizationDirPaths, relDir)
+			kustomizationDirPaths = append(kustomizationDirPaths, "/"+relDir)
 		}
 
 		return nil
@@ -208,6 +208,8 @@ func updateKustomizations(memFS filesys.FileSystem, kustomizationDirPaths []stri
 			if err != nil {
 				return fmt.Errorf("failed to find nearest parent path for %s in %v: %w", dirWithoutBase, kustomizationDirPaths, err)
 			}
+
+			opts.logger().Debug("nearest parent rel path", "dirWithoutBase", dirWithoutBase, "nearestParentRelPath", nearestParentRelPath)
 
 			if nearestParentRelPath != "" {
 				kustomization.Resources = append(kustomization.Resources, nearestParentRelPath)
