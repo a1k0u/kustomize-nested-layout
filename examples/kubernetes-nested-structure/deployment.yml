@@ -3,6 +3,7 @@ kind: Deployment
 metadata:
   labels:
     app: application
+    env: base
   name: application
   namespace: ns
 spec:

@@ -3,6 +3,8 @@ kind: Deployment
 metadata:
   name: application
   namespace: ns
+  labels:
+    env: production/cluster-name
 spec:
   selector:
     matchLabels:
