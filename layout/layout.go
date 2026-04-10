@@ -32,6 +32,8 @@ func Build(rootDir, buildDir string, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("building in-memory filesystem: %w", err)
 	}
 
+	fmt.Println(kustomizationDirPaths)
+
 	if err := updateKustomizations(memFS, kustomizationDirPaths, opts); err != nil {
 		return nil, fmt.Errorf("updating kustomization files: %w", err)
 	}
@@ -142,6 +144,9 @@ func loadFS(rootDir string, opts Options) (filesys.FileSystem, []string, error) 
 		}
 
 		if hasKustomization {
+			if relDir == "." {
+				relDir = "/"
+			}
 			kustomizationDirPaths = append(kustomizationDirPaths, relDir)
 		}
 
@@ -152,7 +157,7 @@ func loadFS(rootDir string, opts Options) (filesys.FileSystem, []string, error) 
 }
 
 func updateKustomizations(memFS filesys.FileSystem, kustomizationDirPaths []string, opts Options) error {
-	return memFS.Walk(".", func(path string, info os.FileInfo, err error) error {
+	return memFS.Walk("/", func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -179,6 +184,8 @@ func updateKustomizations(memFS filesys.FileSystem, kustomizationDirPaths []stri
 			if err != nil {
 				return fmt.Errorf("failed to find nearest parent path for %s in %v: %w", dirWithoutBase, kustomizationDirPaths, err)
 			}
+
+			fmt.Println(dirWithoutBase, "->", nearestParentRelPath)
 
 			if nearestParentRelPath != "" {
 				kustomization.Resources = append(kustomization.Resources, nearestParentRelPath)
@@ -290,6 +297,8 @@ func findRelPathToNearestParent(child string, parents []string) (string, error) 
 	if child == "" || len(parents) == 0 {
 		return "", fmt.Errorf("path and paths must not be empty")
 	}
+
+	fmt.Println(child, "->", parents)
 
 	nearestParentRelPath := ""
 	for _, p := range parents {
